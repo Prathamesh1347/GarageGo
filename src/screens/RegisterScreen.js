@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from "react-native";
-import { registerUser } from "../services/authService";
+import { registerUser, friendlyAuthError } from "../services/authService";
 import { COLORS } from "../constants/colors";
 
 export default function RegisterScreen({ navigation }) {
@@ -9,7 +9,7 @@ export default function RegisterScreen({ navigation }) {
     if (!name.trim() || !email.trim() || !password) return Alert.alert("Error","Please fill in all fields.");
     if (password.length < 6) return Alert.alert("Error","Password must be at least 6 characters.");
     try { setLoading(true); await registerUser(name,email,password,role); Alert.alert("Success","Account created. Please log in.",[{text:"OK",onPress:()=>navigation.navigate("Login")}]); }
-    catch(e) { Alert.alert("Registration failed",e.message); } finally { setLoading(false); }
+    catch(e) { Alert.alert("Registration failed",friendlyAuthError(e)); } finally { setLoading(false); }
   }
   return <View style={styles.container}><Text style={styles.logo}>GarageGo</Text><Text style={styles.heading}>Create Account</Text><Text style={styles.subtitle}>Choose your account type</Text>
     <View style={styles.roles}><TouchableOpacity style={[styles.role,role==="customer"&&styles.selected]} onPress={()=>setRole("customer")}><Text style={styles.roleText}>Customer</Text></TouchableOpacity><TouchableOpacity style={[styles.role,role==="owner"&&styles.selected]} onPress={()=>setRole("owner")}><Text style={styles.roleText}>Garage Owner</Text></TouchableOpacity></View>

@@ -9,13 +9,18 @@ service cloud.firestore {
     function ownsGarage(garageId) {
       return signedIn() && get(/databases/$(database)/documents/garages/$(garageId)).data.ownerId == request.auth.uid;
     }
+    function activeGarage(garageId) {
+      return exists(/databases/$(database)/documents/garages/$(garageId))
+        && get(/databases/$(database)/documents/garages/$(garageId)).data.status == 'active';
+    }
 
     match /users/{userId} {
       allow create: if signedIn() && request.auth.uid == userId
         && request.resource.data.role in ['customer', 'owner'];
       allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
       allow update: if signedIn() && request.auth.uid == userId
-        && request.resource.data.role == resource.data.role;
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','phone','photoURL','updatedAt']);
       allow delete: if isAdmin();
     }
 
@@ -27,23 +32,42 @@ service cloud.firestore {
       allow update: if isAdmin() || (isOwner()
         && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == resource.data.ownerId
-        && ((request.resource.data.status == resource.data.status
-             && resource.data.status == 'pending')
+        && ((request.resource.data.status == resource.data.status && resource.data.status == 'pending')
           || (resource.data.status == 'rejected' && request.resource.data.status == 'pending')));
       allow delete: if isAdmin();
     }
 
     match /bookings/{bookingId} {
-      allow create: if signedIn() && request.resource.data.customerId == request.auth.uid
-        && request.resource.data.status == 'pending';
+      allow create: if signedIn()
+        && request.resource.data.customerId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && activeGarage(request.resource.data.garageId)
+        && get(/databases/$(database)/documents/garages/$(request.resource.data.garageId)).data.ownerId == request.resource.data.ownerId
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.ownerId))
+        && get(/databases/$(database)/documents/users/$(request.resource.data.ownerId)).data.role == 'owner'
+        && (request.resource.data.bookingMode != 'slot'
+          || (request.resource.data.slotId is string
+            && getAfter(/databases/$(database)/documents/bookingSlots/$(request.resource.data.slotId)).data.bookingId == bookingId));
       allow read: if signedIn() && (resource.data.customerId == request.auth.uid
         || ownsGarage(resource.data.garageId) || isAdmin());
       allow update: if isAdmin() || (signedIn() && ownsGarage(resource.data.garageId)
         && request.resource.data.customerId == resource.data.customerId
         && request.resource.data.garageId == resource.data.garageId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
-        && request.resource.data.status in ['accepted','rejected','in_progress','completed']);
+        && ((resource.data.status == 'pending' && request.resource.data.status in ['accepted','rejected'])
+          || (resource.data.status == 'accepted' && request.resource.data.status in ['in_progress','cancelled'])
+          || (resource.data.status == 'in_progress' && request.resource.data.status == 'completed')));
       allow delete: if isAdmin();
+    }
+
+    match /bookingSlots/{slotId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.customerId == request.auth.uid
+        && activeGarage(request.resource.data.garageId)
+        && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.customerId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.garageId == request.resource.data.garageId;
+      allow delete: if isAdmin() || (signedIn() && ownsGarage(resource.data.garageId));
+      allow update: if false;
     }
   }
 }

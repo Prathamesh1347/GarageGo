@@ -1,125 +1,91 @@
-
-import React, { useCallback, useState } from "react";
-
-import {
-  View,
-  Text,
-  FlatList,
-  StyleSheet,
-  ActivityIndicator,
-  TouchableOpacity,
-  Alert
-} from "react-native";
-
-import { useFocusEffect } from "@react-navigation/native";
-import { getMyBookings } from "../services/bookingService";
-
-export default function MyBookingsScreen() {
-  const [bookings, setBookings] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  const loadBookings = useCallback(async () => {
-    try {
-      setLoading(true);
-      const data = await getMyBookings();
-      setBookings(data);
-    } catch (error) {
-      Alert.alert("Unable to load bookings", error.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      loadBookings();
-    }, [loadBookings])
-  );
-
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color="#153E75" />
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.container}>
-      <Text style={styles.heading}>My Bookings</Text>
-
-      <FlatList
-        data={bookings}
-        keyExtractor={(item) => item.id}
-        onRefresh={loadBookings}
-        refreshing={loading}
-        ListEmptyComponent={
-          <Text style={styles.empty}>
-            You haven't made any bookings yet.
-          </Text>
-        }
-        renderItem={({ item }) => (
-          <View style={styles.card}>
-            <Text style={styles.garage}>{item.garageName}</Text>
-            <Text style={styles.detail}>Service: {item.service}</Text>
-            <Text style={styles.detail}>Date: {item.bookingDate}</Text>
-            <Text style={styles.detail}>Time: {item.bookingTime}</Text>
-            <Text style={styles.detail}>
-              Address: {item.garageAddress || "Not provided"}
-            </Text>
-
-            <Text style={styles.status}>
-              Status: {item.status || "pending"}
-            </Text>
-          </View>
-        )}
-      />
-    </View>
-  );
+import React,{useCallback,useState} from "react";
+import {View,Text,FlatList,StyleSheet,ActivityIndicator,TouchableOpacity,Alert,RefreshControl} from "react-native";
+import {useFocusEffect} from "@react-navigation/native";
+import {getMyBookings} from "../services/bookingService";
+const GREEN="#087A4B",INK="#142334",MUTED="#718096";
+const labels={pending:"Requested",accepted:"Accepted",in_progress:"In progress",completed:"Completed",rejected:"Declined",cancelled:"Cancelled"};
+export default function MyBookingsScreen(){
+ const [bookings,setBookings]=useState([]);const [loading,setLoading]=useState(true);
+ const load=useCallback(async()=>{try{setLoading(true);setBookings(await getMyBookings());}catch(e){Alert.alert("Unable to load bookings",e.message);}finally{setLoading(false);}},[]);
+ useFocusEffect(useCallback(()=>{load();},[load]));
+ if(loading)return <View style={styles.center}><ActivityIndicator size="large" color={GREEN}/></View>;
+ return <View style={styles.container}><Text style={styles.title}>My bookings</Text><Text style={styles.sub}>Track your vehicle service from request to completion.</Text><FlatList data={bookings} keyExtractor={x=>x.id} onRefresh={load} refreshing={loading} contentContainerStyle={{paddingBottom:25}} ListEmptyComponent={<Text style={styles.empty}>No bookings yet. Find an approved garage to book your first service.</Text>} renderItem={({item})=>{const done=item.status==="completed",bad=["rejected","cancelled"].includes(item.status);return <View style={styles.card}><View style={styles.top}><Text style={styles.garage}>{item.garageName||"Garage"}</Text><View style={[styles.badge,{backgroundColor:done?"#E7F6ED":bad?"#FDECEC":"#FFF4DB"}]}><Text style={{color:done?GREEN:bad?"#B42318":"#936000",fontWeight:"800",fontSize:11}}>{labels[item.status]||item.status}</Text></View></View><Text style={styles.detail}>{item.service} · {(item.vehicleType||"car").toUpperCase()} {item.vehicleNumber?`· ${item.vehicleNumber}`:""}</Text><Text style={styles.detail}>📅 {item.bookingDate} at {item.bookingTime} {item.bookingMode==="preferred"?"(preferred time request)":""}</Text><Text style={styles.detail}>📍 {item.garageAddress||"Address not provided"}</Text><View style={styles.footer}><Text style={styles.payment}>Payment: {item.paymentStatus||"unpaid"} · {item.paymentMethod==="owner_decides"?"Garage preference":"At garage"}</Text><Text style={styles.id}>#{item.id.slice(0,7).toUpperCase()}</Text></View></View>;}}/></View>;
 }
-
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#F4F7FB",
-    padding: 18
+    backgroundColor: "#F7F9FB",
+    padding: 18,
   },
   center: {
     flex: 1,
     justifyContent: "center",
-    alignItems: "center"
+    alignItems: "center",
   },
-  heading: {
+  title: {
     fontSize: 25,
-    fontWeight: "bold",
-    color: "#153E75",
-    marginBottom: 20
+    fontWeight: "800",
+    color: INK,
+  },
+  sub: {
+    color: MUTED,
+    marginTop: 5,
+    marginBottom: 15,
   },
   card: {
-    backgroundColor: "#FFFFFF",
-    padding: 18,
+    backgroundColor: "#fff",
+    padding: 15,
     borderRadius: 13,
-    marginBottom: 14,
-    elevation: 2
+    marginBottom: 11,
+    borderWidth: 1,
+    borderColor: "#E8EDF0",
+  },
+  top: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
   },
   garage: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: "#153E75",
-    marginBottom: 10
+    fontSize: 15,
+    fontWeight: "800",
+    color: INK,
+    flex: 1,
+  },
+  badge: {
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 15,
   },
   detail: {
-    color: "#555",
-    marginTop: 5
+    fontSize: 12,
+    color: MUTED,
+    marginTop: 9,
+    lineHeight: 18,
   },
-  status: {
-    color: "#B7791F",
-    fontWeight: "bold",
-    marginTop: 12
+  footer: {
+    borderTopWidth: 1,
+    borderTopColor: "#EEF1F3",
+    marginTop: 12,
+    paddingTop: 10,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  payment: {
+    fontSize: 10,
+    color: GREEN,
+    fontWeight: "700",
+    flex: 1,
+  },
+  id: {
+    fontSize: 10,
+    color: MUTED,
   },
   empty: {
+    color: MUTED,
     textAlign: "center",
-    color: "#777",
-    marginTop: 40
-  }
+    marginTop: 55,
+    lineHeight: 21,
+  },
 });

@@ -1,201 +1,58 @@
-
 import React, { useEffect, useState } from "react";
-
-import {
-  View,
-  Text,
-  StyleSheet,
-  ActivityIndicator,
-  TouchableOpacity,
-  Alert
-} from "react-native";
-
+import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, Alert } from "react-native";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import * as Location from "expo-location";
-
 import { getGarages } from "../services/garageService";
-
-const DEFAULT_REGION = {
-  latitude: 18.5041908,
-  longitude: 73.854866,
-  latitudeDelta: 0.06,
-  longitudeDelta: 0.06
-};
-
+const INDIA_REGION = { latitude: 20.5937, longitude: 78.9629, latitudeDelta: 18, longitudeDelta: 18 };
 export default function NearbyGaragesScreen({ navigation }) {
-  const [region, setRegion] = useState(DEFAULT_REGION);
-  const [garages, setGarages] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [locationMessage, setLocationMessage] = useState(
-    "Finding your location..."
-  );
-
-  useEffect(() => {
-    loadMapData();
-  }, []);
-
-  async function loadMapData() {
-    try {
-      // Load active garages from Firebase
-      const garageData = await getGarages();
-
-      const garagesWithLocation = garageData.filter(
-        (garage) =>
-          typeof garage.latitude === "number" &&
-          typeof garage.longitude === "number"
-      );
-
-      setGarages(garagesWithLocation);
-
-      // Ask permission to use the phone's location
-      const permission =
-        await Location.requestForegroundPermissionsAsync();
-
-      if (permission.status === "granted") {
-        const currentLocation =
-          await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced
-          });
-
-        setRegion({
-          latitude: currentLocation.coords.latitude,
-          longitude: currentLocation.coords.longitude,
-          latitudeDelta: 0.06,
-          longitudeDelta: 0.06
-        });
-
-        setLocationMessage("Showing your current location");
-      } else {
-        setLocationMessage(
-          "Location permission not granted. Showing garages around Pune."
-        );
-
-        // If permission is denied, center the map on the first garage
-        if (garagesWithLocation.length > 0) {
-          setRegion({
-            latitude: garagesWithLocation[0].latitude,
-            longitude: garagesWithLocation[0].longitude,
-            latitudeDelta: 0.06,
-            longitudeDelta: 0.06
-          });
-        }
-      }
-    } catch (error) {
-      console.log("Map loading error:", error);
-      Alert.alert(
-        "Unable to load map",
-        "Please check your internet connection and try again."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  if (loading) {
-    return (
-      <View style={styles.loading}>
-        <ActivityIndicator size="large" color="#153E75" />
-        <Text style={styles.loadingText}>
-          Loading nearby garages...
-        </Text>
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.container}>
-      <View style={styles.infoBox}>
-        <Text style={styles.heading}>Nearby Garages</Text>
-        <Text style={styles.subtitle}>{locationMessage}</Text>
-        <Text style={styles.count}>
-          {garages.length} garage(s) found
-        </Text>
-      </View>
-
-      <MapView
-        style={styles.map}
-        provider={PROVIDER_GOOGLE}
-        region={region}
-        onRegionChangeComplete={setRegion}
-        showsUserLocation={locationMessage === "Showing your current location"}
-        showsMyLocationButton
-      >
-        {garages.map((garage) => (
-          <Marker
-            key={garage.id}
-            coordinate={{
-              latitude: garage.latitude,
-              longitude: garage.longitude
-            }}
-            title={garage.name}
-            description={garage.address}
-            onCalloutPress={() =>
-              navigation.navigate("GarageDetails", { garage })
-            }
-          />
-        ))}
-      </MapView>
-
-      <TouchableOpacity
-        style={styles.listButton}
-        onPress={() => navigation.navigate("GarageList")}
-      >
-        <Text style={styles.listButtonText}>
-          View All Garages
-        </Text>
-      </TouchableOpacity>
-    </View>
-  );
+    const [region, setRegion] = useState(INDIA_REGION); const [garages, setGarages] = useState([]); const [loading, setLoading] = useState(true); const [hasLocation, setHasLocation] = useState(false); const [message, setMessage] = useState("Finding your location…");
+    useEffect(() => { loadMapData(); }, []);
+    async function loadMapData() { try { const data = await getGarages(); const mapped = data.filter(g => typeof g.latitude === "number" && typeof g.longitude === "number"); setGarages(mapped); const permission = await Location.requestForegroundPermissionsAsync(); if (permission.status === "granted") { const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }); setRegion({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, latitudeDelta: 0.06, longitudeDelta: 0.06 }); setHasLocation(true); setMessage("Map centered on your current location."); } else if (mapped.length) { setRegion({ latitude: mapped[0].latitude, longitude: mapped[0].longitude, latitudeDelta: 0.08, longitudeDelta: 0.08 }); setMessage("Location permission is off. Map centered on a listed garage; no distance is calculated."); } else { setMessage("No garage coordinates are available yet. You can browse the garage list."); } } catch (e) { Alert.alert("Unable to load map", e.message || "Check your internet connection and try again."); setMessage("Map data could not be loaded."); } finally { setLoading(false); } }
+    if (loading) return <View style={styles.loading}><ActivityIndicator size="large" color="#087A4B" /><Text style={styles.message}>Loading approved garage locations…</Text></View>;
+    return <View style={styles.container}><View style={styles.info}><Text style={styles.heading}>Garage locations</Text><Text style={styles.message}>{message}</Text><Text style={styles.count}>{garages.length} approved garage(s) with map coordinates</Text></View><MapView style={styles.map} provider={PROVIDER_GOOGLE} region={region} onRegionChangeComplete={setRegion} showsUserLocation={hasLocation} showsMyLocationButton={hasLocation}>{garages.map(g => <Marker key={g.id} coordinate={{ latitude: g.latitude, longitude: g.longitude }} title={g.name} description={g.address} onCalloutPress={() => navigation.navigate("GarageDetails", { garage: g })} />)}</MapView><TouchableOpacity style={styles.button} onPress={() => navigation.navigate("GarageList")}><Text style={styles.buttonText}>View all approved garages</Text></TouchableOpacity></View>;
 }
-
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#F4F7FB"
+    backgroundColor: "#F7F9FB",
   },
   loading: {
     flex: 1,
+    alignItems: "center",
     justifyContent: "center",
-    alignItems: "center"
   },
-  loadingText: {
-    marginTop: 12,
-    color: "#153E75"
+  message: {
+    color: "#718096",
+    marginTop: 6,
+    fontSize: 12,
   },
-  infoBox: {
-    backgroundColor: "#FFFFFF",
+  info: {
+    backgroundColor: "#fff",
     padding: 16,
-    elevation: 3
   },
   heading: {
     fontSize: 22,
-    fontWeight: "bold",
-    color: "#153E75"
-  },
-  subtitle: {
-    fontSize: 13,
-    color: "#687789",
-    marginTop: 5
+    fontWeight: "800",
+    color: "#142334",
   },
   count: {
-    fontSize: 14,
-    fontWeight: "bold",
-    color: "#153E75",
-    marginTop: 7
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#087A4B",
+    marginTop: 7,
   },
   map: {
-    flex: 1
+    flex: 1,
   },
-  listButton: {
-    backgroundColor: "#153E75",
-    padding: 16,
-    margin: 15,
-    borderRadius: 12,
-    alignItems: "center"
+  button: {
+    backgroundColor: "#087A4B",
+    padding: 15,
+    margin: 14,
+    borderRadius: 11,
+    alignItems: "center",
   },
-  listButtonText: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "bold"
-  }
+  buttonText: {
+    color: "#fff",
+    fontWeight: "800",
+  },
 });

@@ -1,108 +1,18 @@
 import React from "react";
-
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity
-} from "react-native";
-
-export default function GarageDetailsScreen({ navigation, route }) {
-  const { garage } = route.params;
-
-  return (
-    <ScrollView style={styles.container}>
-      <Text style={styles.name}>{garage.name}</Text>
-
-      <Text style={styles.address}>
-        📍 {garage.address || "Address not provided"}
-      </Text>
-
-      <Text style={styles.heading}>About this garage</Text>
-
-      <Text style={styles.description}>
-        {garage.description || "No description available."}
-      </Text>
-
-      <Text style={styles.heading}>Available Services</Text>
-
-      {(garage.services || []).map((service, index) => (
-        <View key={index} style={styles.service}>
-          <Text style={styles.serviceText}>✓ {service}</Text>
-        </View>
-      ))}
-
-      <Text style={styles.price}>
-        Starting Price: ₹{garage.startingPrice || 0}
-      </Text>
-
-      <TouchableOpacity
-        style={styles.button}
-        onPress={() =>
-          navigation.navigate("Booking", { garage })
-        }
-      >
-        <Text style={styles.buttonText}>Book Appointment</Text>
-      </TouchableOpacity>
-    </ScrollView>
-  );
+import {View,Text,StyleSheet,ScrollView,TouchableOpacity,Linking,Alert} from "react-native";
+const GREEN="#087A4B",INK="#142334",MUTED="#718096";
+export default function GarageDetailsScreen({navigation,route}){
+ const {garage}=route.params;const vehicles=garage.vehicleTypes||["car","bike"];
+ async function callGarage(){if(!garage.phone)return Alert.alert("Phone unavailable","This garage has not added a contact number.");try{await Linking.openURL(`tel:${garage.phone}`);}catch(e){Alert.alert("Unable to call","Your device could not open the phone app.");}}
+ return <ScrollView style={styles.container} contentContainerStyle={{padding:20,paddingBottom:35}}>
+  <View style={styles.hero}><Text style={{fontSize:42}}>🏁</Text><Text style={styles.heroTitle}>{garage.name}</Text><Text style={styles.heroSub}>Admin-approved GarageGo partner</Text></View>
+  <Text style={styles.address}>📍  {garage.address||"Address not provided"}</Text>
+  <Text style={styles.heading}>Vehicles serviced</Text><View style={styles.row}>{vehicles.map(v=><View key={v} style={styles.tag}><Text style={styles.tagText}>{v==="car"?"🚗 Cars":"🏍️ Bikes"}</Text></View>)}</View>
+  <Text style={styles.heading}>About this garage</Text><Text style={styles.description}>{garage.description||"The garage has not added a description yet."}</Text>
+  <Text style={styles.heading}>Services offered</Text>{(garage.services||[]).map((s,i)=><View key={`${s}-${i}`} style={styles.service}><Text style={styles.serviceText}>✓  {s}</Text></View>)}
+  <Text style={styles.heading}>Appointment hours</Text><Text style={styles.description}>{garage.openingTime&&garage.closingTime?`${garage.openingTime} – ${garage.closingTime} · ${garage.slotDurationMins||60}-minute slots`:"Ask the garage for appointment availability."}</Text>
+  <Text style={styles.heading}>Pricing and payment</Text><Text style={styles.description}>{garage.startingPrice?`Indicative starting price: ₹${garage.startingPrice}. Final cost is confirmed by the garage.`:"Contact the garage for service pricing."}</Text><Text style={styles.description}>Payment: {garage.paymentPreference==="owner_decides"?"As advised by the garage owner":"Pay directly at the garage"}. Online payment is not enabled.</Text>
+  <View style={styles.row}><TouchableOpacity style={styles.secondary} onPress={callGarage}><Text style={styles.secondaryText}>Call garage</Text></TouchableOpacity><TouchableOpacity style={styles.primary} onPress={()=>navigation.navigate("Booking",{garage})}><Text style={styles.primaryText}>Book service</Text></TouchableOpacity></View>
+ </ScrollView>;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#F4F7FB",
-    padding: 22
-  },
-  name: {
-    fontSize: 27,
-    fontWeight: "bold",
-    color: "#153E75",
-    marginTop: 25
-  },
-  address: {
-    color: "#666666",
-    marginTop: 10
-  },
-  heading: {
-    fontSize: 19,
-    fontWeight: "bold",
-    marginTop: 28,
-    marginBottom: 12,
-    color: "#153E75"
-  },
-  description: {
-    color: "#555555",
-    fontSize: 15
-  },
-  service: {
-    backgroundColor: "#FFFFFF",
-    padding: 14,
-    borderRadius: 10,
-    marginBottom: 9
-  },
-  serviceText: {
-    color: "#333333",
-    fontSize: 15
-  },
-  price: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: "#16834A",
-    marginTop: 20
-  },
-  button: {
-    backgroundColor: "#153E75",
-    padding: 17,
-    borderRadius: 12,
-    alignItems: "center",
-    marginTop: 25,
-    marginBottom: 30
-  },
-  buttonText: {
-    color: "#FFFFFF",
-    fontWeight: "bold",
-    fontSize: 16
-  }
-});
+const styles=StyleSheet.create({container:{flex:1,backgroundColor:"#F7F9FB"},hero:{backgroundColor:"#102A25",borderRadius:18,padding:22,alignItems:"center"},heroTitle:{fontSize:24,fontWeight:"800",color:"#fff",marginTop:8},heroSub:{color:"#C6DCD0",marginTop:5},address:{color:MUTED,marginTop:16,lineHeight:20},heading:{fontSize:17,fontWeight:"800",color:INK,marginTop:23,marginBottom:10},description:{color:MUTED,lineHeight:21},row:{flexDirection:"row",gap:10,flexWrap:"wrap"},tag:{backgroundColor:"#EAF7F0",padding:10,borderRadius:9},tagText:{color:GREEN,fontWeight:"700"},service:{backgroundColor:"#fff",padding:13,borderRadius:10,marginBottom:8,borderWidth:1,borderColor:"#E8EDF0"},serviceText:{color:INK},secondary:{flex:1,borderWidth:1,borderColor:GREEN,padding:15,borderRadius:11,alignItems:"center",marginTop:25},secondaryText:{color:GREEN,fontWeight:"800"},primary:{flex:1,backgroundColor:GREEN,padding:15,borderRadius:11,alignItems:"center",marginTop:25},primaryText:{color:"#fff",fontWeight:"800"}});

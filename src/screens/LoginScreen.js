@@ -10,7 +10,7 @@ import {
   ActivityIndicator
 } from "react-native";
 
-import { loginUser } from "../services/authService";
+import { loginUser, resetPassword, friendlyAuthError } from "../services/authService";
 import { COLORS } from "../constants/colors";
 
 export default function LoginScreen({ navigation }) {
@@ -40,10 +40,15 @@ export default function LoginScreen({ navigation }) {
       navigation.replace(destination, { name: result.profile.name });
 
     } catch (error) {
-      Alert.alert("Login Failed", error.message);
+      Alert.alert("Login Failed", friendlyAuthError(error));
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleReset() {
+    try { await resetPassword(email); Alert.alert("Password reset", "If an account exists for this email, a reset link has been sent."); }
+    catch (error) { Alert.alert("Password reset", friendlyAuthError(error)); }
   }
 
   return (
@@ -83,6 +88,10 @@ export default function LoginScreen({ navigation }) {
         ) : (
           <Text style={styles.buttonText}>Login</Text>
         )}
+      </TouchableOpacity>
+
+      <TouchableOpacity onPress={handleReset}>
+        <Text style={styles.link}>Forgot password?</Text>
       </TouchableOpacity>
 
       <TouchableOpacity

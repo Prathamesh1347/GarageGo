@@ -1,12 +1,11 @@
-
 export const COLORS = {
-  primary: "#142D4E",
-  secondary: "#1677D2",
-  background: "#F3F6FA",
+  primary: "#087A4B",
+  secondary: "#142334",
+  background: "#F7F9FB",
   white: "#FFFFFF",
-  text: "#202B3C",
-  gray: "#8491A3",
-  success: "#18A878",
-  danger: "#E74C3C",
-  border: "#E1E7EF"
+  text: "#142334",
+  gray: "#718096",
+  success: "#087A4B",
+  danger: "#B42318",
+  border: "#E3E9EF"
 };

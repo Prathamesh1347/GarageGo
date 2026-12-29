@@ -1,8 +1,8 @@
 {
   "expo": {
     "name": "GarageGo",
-    "slug": "GarageGo",
-    "version": "1.0.0",
+    "slug": "garagego",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -21,14 +21,14 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-  "expo-font",
-  "@react-native-community/datetimepicker",
-  [
-    "expo-location",
-    {
-      "locationWhenInUsePermission": "Allow GarageGo to find nearby garages."
-    }
-  ]
-]
+      "expo-font",
+      "@react-native-community/datetimepicker",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow GarageGo to find nearby garages."
+        }
+      ]
+    ]
   }
 }

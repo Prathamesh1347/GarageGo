@@ -19,9 +19,9 @@ export default function AppNavigator() {
   return (
     <NavigationContainer>
       <Stack.Navigator initialRouteName="Login" screenOptions={{
-        headerTintColor: "#153E75",
+        headerTintColor: "#087A4B",
         headerTitleStyle: { fontWeight: "bold" },
-        contentStyle: { backgroundColor: "#F4F7FB" }
+        contentStyle: { backgroundColor: "#F7F9FB" }
       }}>
         <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
         <Stack.Screen name="Register" component={RegisterScreen} options={{ title: "Create Account" }} />

@@ -1,215 +1,30 @@
-
-import React, { useState } from "react";
-
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ActivityIndicator
-} from "react-native";
-
+import React, { useEffect, useMemo, useState } from "react";
+import { View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, TextInput, ScrollView } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { createBooking } from "../services/bookingService";
+import { createBooking, getBookedTimes } from "../services/bookingService";
 
-export default function BookingScreen({ navigation, route }) {
-  const { garage } = route.params;
-
-  const services = Array.isArray(garage.services)
-    ? garage.services
-    : [];
-
-  const [service, setService] = useState(services[0] || "");
-  const [date, setDate] = useState(new Date());
-  const [time, setTime] = useState(new Date());
-  const [pickerMode, setPickerMode] = useState(null);
-  const [loading, setLoading] = useState(false);
-
-  function formatDate(value) {
-    return value.toISOString().split("T")[0];
-  }
-
-  function formatTime(value) {
-    return value.toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit"
-    });
-  }
-
-  async function handleBooking() {
-    if (!service) {
-      Alert.alert("Choose a service", "Please select a garage service.");
-      return;
-    }
-
-    if (date < new Date(new Date().setHours(0, 0, 0, 0))) {
-      Alert.alert("Invalid date", "Please choose today or a future date.");
-      return;
-    }
-
-    try {
-      setLoading(true);
-
-      await createBooking(
-        garage,
-        service,
-        formatDate(date),
-        formatTime(time)
-      );
-
-      Alert.alert(
-        "Booking submitted",
-        "Your appointment request has been saved.",
-        [
-          {
-            text: "View My Bookings",
-            onPress: () => navigation.replace("MyBookings")
-          }
-        ]
-      );
-    } catch (error) {
-      Alert.alert("Booking failed", error.message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <View style={styles.container}>
-      <Text style={styles.heading}>Book Appointment</Text>
-      <Text style={styles.garage}>{garage.name}</Text>
-
-      <Text style={styles.label}>Choose a service</Text>
-
-      {services.length === 0 ? (
-        <Text style={styles.note}>
-          This garage has not added any services yet.
-        </Text>
-      ) : (
-        services.map((item) => (
-          <TouchableOpacity
-            key={item}
-            style={[
-              styles.option,
-              service === item && styles.selected
-            ]}
-            onPress={() => setService(item)}
-          >
-            <Text style={styles.optionText}>
-              {service === item ? "✓ " : ""}
-              {item}
-            </Text>
-          </TouchableOpacity>
-        ))
-      )}
-
-      <Text style={styles.label}>Appointment date</Text>
-
-      <TouchableOpacity
-        style={styles.option}
-        onPress={() => setPickerMode("date")}
-      >
-        <Text style={styles.optionText}>{formatDate(date)}</Text>
-      </TouchableOpacity>
-
-      <Text style={styles.label}>Appointment time</Text>
-
-      <TouchableOpacity
-        style={styles.option}
-        onPress={() => setPickerMode("time")}
-      >
-        <Text style={styles.optionText}>{formatTime(time)}</Text>
-      </TouchableOpacity>
-
-      {pickerMode && (
-        <DateTimePicker
-          value={pickerMode === "date" ? date : time}
-          mode={pickerMode}
-          minimumDate={pickerMode === "date" ? new Date() : undefined}
-          onChange={(event, selectedValue) => {
-            setPickerMode(null);
-
-            if (event.type === "set" && selectedValue) {
-              if (pickerMode === "date") {
-                setDate(selectedValue);
-              } else {
-                setTime(selectedValue);
-              }
-            }
-          }}
-        />
-      )}
-
-      <TouchableOpacity
-        style={styles.button}
-        onPress={handleBooking}
-        disabled={loading || services.length === 0}
-      >
-        {loading ? (
-          <ActivityIndicator color="#FFFFFF" />
-        ) : (
-          <Text style={styles.buttonText}>Confirm Booking</Text>
-        )}
-      </TouchableOpacity>
-    </View>
-  );
+const GREEN="#087A4B", INK="#142334", MUTED="#718096", BORDER="#E3E9EF";
+const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const timeLabel=m=>{const h=Math.floor(m/60),mm=m%60;return `${String(h%12||12).padStart(2,"0")}:${String(mm).padStart(2,"0")} ${h>=12?"PM":"AM"}`;};
+export default function BookingScreen({navigation,route}){
+ const {garage}=route.params; const services=Array.isArray(garage.services)?garage.services:[];
+ const [service,setService]=useState(services[0]||""); const [vehicleType,setVehicleType]=useState("car"); const [vehicleNumber,setVehicleNumber]=useState(""); const [date,setDate]=useState(new Date()); const [picker,setPicker]=useState(false); const [mode,setMode]=useState("slot"); const [preferredTime,setPreferredTime]=useState("10:00 AM"); const [booked,setBooked]=useState([]); const [loading,setLoading]=useState(false); const [saving,setSaving]=useState(false); const [note,setNote]=useState(""); const [selected,setSelected]=useState("");
+ const key=dateKey(date); const duration=Math.max(15,Number(garage.slotDurationMins)||60);
+ const slots=useMemo(()=>{const dayKey=["sun","mon","tue","wed","thu","fri","sat"][date.getDay()];if(garage.workingDays?.length&&!garage.workingDays.includes(dayKey))return [];const [oh,om]=String(garage.openingTime||"09:00").split(":").map(Number);const [ch,cm]=String(garage.closingTime||"18:00").split(":").map(Number);const start=oh*60+om,end=ch*60+cm;const a=[];const now=new Date();const minToday=dateKey(date)===dateKey(now)?now.getHours()*60+now.getMinutes()+30:-1;for(let t=start;t+duration<=end;t+=duration)if(t>minToday)a.push(timeLabel(t));return a;},[garage.openingTime,garage.closingTime,garage.workingDays,duration,date]);
+ useEffect(()=>{let alive=true;(async()=>{try{setLoading(true);const x=await getBookedTimes(garage.id,key);if(alive)setBooked(x);}catch(e){Alert.alert("Availability",e.message);}finally{if(alive)setLoading(false);}})();return()=>{alive=false;};},[garage.id,key]);
+ const available=slots.filter(s=>!booked.includes(s));
+ async function submit(){if(!service)return Alert.alert("Choose a service","Select one service to continue.");if(mode==="slot"&&!selected)return Alert.alert("Choose a time","Select an available time slot.");if(mode==="preferred"&&!preferredTime.trim())return Alert.alert("Preferred time required","Enter the time you prefer.");try{setSaving(true);await createBooking(garage,{service,vehicleType,vehicleNumber,date:key,time:mode==="slot"?selected:preferredTime,bookingMode:mode,note});Alert.alert("Request submitted","Your garage will confirm the appointment. You can track it in My Bookings.",[{text:"View bookings",onPress:()=>navigation.replace("MyBookings")}]);}catch(e){Alert.alert("Booking failed",e.message);}finally{setSaving(false);}}
+ return <ScrollView style={styles.container} contentContainerStyle={{padding:20,paddingBottom:40}}>
+  <Text style={styles.title}>Book a service</Text><Text style={styles.sub}>{garage.name} · {garage.address||"Address not provided"}</Text>
+  <Text style={styles.label}>Vehicle type</Text><View style={styles.row}>{["car","bike"].map(v=><TouchableOpacity key={v} style={[styles.pill,vehicleType===v&&styles.pillOn]} onPress={()=>setVehicleType(v)}><Text style={[styles.pillText,vehicleType===v&&styles.pillTextOn]}>{v==="car"?"🚗 Car":"🏍️ Bike"}</Text></TouchableOpacity>)}</View>
+  <Text style={styles.label}>Vehicle number (optional)</Text><TextInput style={styles.input} value={vehicleNumber} onChangeText={setVehicleNumber} placeholder="e.g. MH12AB1234" autoCapitalize="characters"/>
+  <Text style={styles.label}>Select service</Text>{services.map(s=><TouchableOpacity key={s} style={[styles.choice,service===s&&styles.choiceOn]} onPress={()=>setService(s)}><Text style={styles.choiceText}>{service===s?"✓  ":""}{s}</Text></TouchableOpacity>)}
+  <Text style={styles.label}>Appointment date</Text><TouchableOpacity style={styles.choice} onPress={()=>setPicker(true)}><Text style={styles.choiceText}>📅  {key}</Text></TouchableOpacity>{picker&&<DateTimePicker value={date} mode="date" minimumDate={new Date()} onChange={(e,d)=>{setPicker(false);if(e.type==="set"&&d){setDate(d);setSelected("");}}}/>}
+  <Text style={styles.label}>Choose appointment option</Text><View style={styles.row}><TouchableOpacity style={[styles.pill,mode==="slot"&&styles.pillOn]} onPress={()=>setMode("slot")}><Text style={[styles.pillText,mode==="slot"&&styles.pillTextOn]}>Available slots</Text></TouchableOpacity><TouchableOpacity style={[styles.pill,mode==="preferred"&&styles.pillOn]} onPress={()=>setMode("preferred")}><Text style={[styles.pillText,mode==="preferred"&&styles.pillTextOn]}>Request a time</Text></TouchableOpacity></View>
+  {mode==="slot"?(loading?<ActivityIndicator color={GREEN}/>:slots.length===0?<Text style={styles.hint}>This garage is closed or has not configured appointment hours for this day. Choose another date or request a preferred time.</Text>:available.length===0?<Text style={styles.hint}>No slots remain on this date. Choose another date or request a preferred time.</Text>:<View style={styles.slotGrid}>{available.map(s=><TouchableOpacity key={s} style={[styles.slot,selected===s&&styles.slotOn]} onPress={()=>setSelected(s)}><Text style={[styles.slotText,selected===s&&styles.slotTextOn]}>{s}</Text></TouchableOpacity>)}</View>):<><Text style={styles.hint}>Your preferred time is a request, not a confirmed appointment. The garage owner must confirm it.</Text><TextInput style={styles.input} value={preferredTime} onChangeText={setPreferredTime} placeholder="e.g. 10:30 AM"/></>}
+  <Text style={styles.label}>Additional notes (optional)</Text><TextInput style={[styles.input,{height:82,textAlignVertical:"top"}]} multiline value={note} onChangeText={setNote} placeholder="Describe the issue or special instructions"/>
+  <View style={styles.payment}><Text style={styles.paymentTitle}>Payment</Text><Text style={styles.hint}>Pay directly at the garage. Payment preference: {garage.paymentPreference==="owner_decides"?"As advised by garage owner":"At the garage"}. Online payments are not enabled in this version.</Text></View>
+  <TouchableOpacity style={styles.button} onPress={submit} disabled={saving||loading}>{saving?<ActivityIndicator color="#fff"/>:<Text style={styles.buttonText}>Submit booking request</Text>}</TouchableOpacity>
+ </ScrollView>;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#F4F7FB",
-    padding: 22
-  },
-  heading: {
-    fontSize: 25,
-    fontWeight: "bold",
-    color: "#153E75",
-    marginBottom: 10
-  },
-  garage: {
-    fontSize: 17,
-    marginBottom: 20,
-    color: "#555"
-  },
-  label: {
-    fontSize: 16,
-    fontWeight: "bold",
-    marginTop: 18,
-    marginBottom: 9,
-    color: "#153E75"
-  },
-  option: {
-    backgroundColor: "#FFFFFF",
-    padding: 15,
-    borderRadius: 10,
-    marginBottom: 9,
-    borderWidth: 1,
-    borderColor: "#DCE3ED"
-  },
-  selected: {
-    borderColor: "#153E75",
-    backgroundColor: "#E8F0FA"
-  },
-  optionText: {
-    fontSize: 15,
-    color: "#263445"
-  },
-  note: {
-    color: "#A33",
-    marginVertical: 10
-  },
-  button: {
-    backgroundColor: "#153E75",
-    padding: 17,
-    borderRadius: 12,
-    alignItems: "center",
-    marginTop: 28
-  },
-  buttonText: {
-    color: "#FFFFFF",
-    fontWeight: "bold",
-    fontSize: 16
-  }
-});
+const styles=StyleSheet.create({container:{flex:1,backgroundColor:"#F7F9FB"},title:{fontSize:26,fontWeight:"800",color:INK},sub:{color:MUTED,marginTop:5,marginBottom:8},label:{fontSize:15,fontWeight:"700",color:INK,marginTop:19,marginBottom:9},row:{flexDirection:"row",gap:9,flexWrap:"wrap"},pill:{paddingVertical:12,paddingHorizontal:16,borderRadius:10,borderWidth:1,borderColor:BORDER,backgroundColor:"#fff"},pillOn:{borderColor:GREEN,backgroundColor:"#EAF7F0"},pillText:{color:INK,fontWeight:"600"},pillTextOn:{color:GREEN},input:{backgroundColor:"#fff",borderWidth:1,borderColor:BORDER,borderRadius:10,padding:13,color:INK},choice:{backgroundColor:"#fff",borderWidth:1,borderColor:BORDER,padding:14,borderRadius:10,marginBottom:8},choiceOn:{borderColor:GREEN,backgroundColor:"#EAF7F0"},choiceText:{color:INK},hint:{color:MUTED,lineHeight:20,marginVertical:7},slotGrid:{flexDirection:"row",flexWrap:"wrap",gap:8},slot:{padding:11,borderRadius:9,borderWidth:1,borderColor:BORDER,backgroundColor:"#fff"},slotOn:{borderColor:GREEN,backgroundColor:"#EAF7F0"},slotText:{color:INK},slotTextOn:{color:GREEN,fontWeight:"700"},payment:{marginTop:20,padding:14,backgroundColor:"#EEF3F6",borderRadius:12},paymentTitle:{fontWeight:"800",color:INK},button:{backgroundColor:GREEN,padding:16,borderRadius:12,alignItems:"center",marginTop:22},buttonText:{color:"#fff",fontWeight:"800"}});
