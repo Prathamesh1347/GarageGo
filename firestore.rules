@@ -3,6 +3,9 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    function isOwner() {
+      return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner';
+    }
     function ownsGarage(garageId) {
       return signedIn() && get(/databases/$(database)/documents/garages/$(garageId)).data.ownerId == request.auth.uid;
     }
@@ -19,12 +22,14 @@ service cloud.firestore {
     match /garages/{garageId} {
       allow read: if signedIn() && (resource.data.status == 'active'
         || resource.data.ownerId == request.auth.uid || isAdmin());
-      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner'
+      allow create: if isOwner() && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.status == 'pending';
-      allow update: if isAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid
+      allow update: if isAdmin() || (isOwner()
+        && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == resource.data.ownerId
-        && request.resource.data.status == resource.data.status);
+        && ((request.resource.data.status == resource.data.status
+             && resource.data.status == 'pending')
+          || (resource.data.status == 'rejected' && request.resource.data.status == 'pending')));
       allow delete: if isAdmin();
     }
 
