@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    function ownsGarage(garageId) {
+      return signedIn() && get(/databases/$(database)/documents/garages/$(garageId)).data.ownerId == request.auth.uid;
+    }
+
+    match /users/{userId} {
+      allow create: if signedIn() && request.auth.uid == userId
+        && request.resource.data.role in ['customer', 'owner'];
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow update: if signedIn() && request.auth.uid == userId
+        && request.resource.data.role == resource.data.role;
+      allow delete: if isAdmin();
+    }
+
+    match /garages/{garageId} {
+      allow read: if signedIn() && (resource.data.status == 'active'
+        || resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner'
+        && request.resource.data.status == 'pending';
+      allow update: if isAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.status == resource.data.status);
+      allow delete: if isAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      allow create: if signedIn() && request.resource.data.customerId == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow read: if signedIn() && (resource.data.customerId == request.auth.uid
+        || ownsGarage(resource.data.garageId) || isAdmin());
+      allow update: if isAdmin() || (signedIn() && ownsGarage(resource.data.garageId)
+        && request.resource.data.customerId == resource.data.customerId
+        && request.resource.data.garageId == resource.data.garageId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
+        && request.resource.data.status in ['accepted','rejected','in_progress','completed']);
+      allow delete: if isAdmin();
+    }
+  }
+}

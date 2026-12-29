@@ -1,4 +1,3 @@
-
 import React, { useState } from "react";
 
 import {
@@ -33,9 +32,12 @@ export default function LoginScreen({ navigation }) {
         password
       );
 
-      navigation.replace("Home", {
-        name: result.profile.name
-      });
+      const destination = result.isAdmin
+        ? "AdminDashboard"
+        : result.profile.role === "owner"
+          ? "OwnerDashboard"
+          : "Home";
+      navigation.replace(destination, { name: result.profile.name });
 
     } catch (error) {
       Alert.alert("Login Failed", error.message);

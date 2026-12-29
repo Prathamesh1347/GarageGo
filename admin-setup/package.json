@@ -1,0 +1,12 @@
+{
+  "name": "garagego-admin-setup",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "make-admin": "node makeAdmin.js",
+    "migrate-slots": "node migrateBookingSlots.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}
