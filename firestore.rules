@@ -1,73 +1,403 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
-    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    // Authentication helpers.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && request.auth.token.admin == true;
+    }
+
     function isOwner() {
-      return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner';
+      return isVerified() && userRole(request.auth.uid) == 'owner';
     }
+
+    function userRole(uid) {
+      let user = get(/databases/$(database)/documents/users/$(uid));
+      return user != null ? user.data.role : null;
+    }
+
+    function garageOwner(garageId) {
+      let garage = get(/databases/$(database)/documents/garages/$(garageId));
+      return garage != null ? garage.data.ownerId : null;
+    }
+
     function ownsGarage(garageId) {
-      return signedIn() && get(/databases/$(database)/documents/garages/$(garageId)).data.ownerId == request.auth.uid;
+      return isVerified() && garageOwner(garageId) == request.auth.uid;
     }
+
     function activeGarage(garageId) {
-      return exists(/databases/$(database)/documents/garages/$(garageId))
-        && get(/databases/$(database)/documents/garages/$(garageId)).data.status == 'active';
+      let garage = get(/databases/$(database)/documents/garages/$(garageId));
+      return garage != null && garage.data.status == 'active';
+    }
+
+    // Shared field validators.
+    function nonEmptyString(value, maxLength) {
+      return value is string && value.size() > 0 && value.size() <= maxLength;
+    }
+
+    function stringUpTo(value, maxLength) {
+      return value is string && value.size() <= maxLength;
+    }
+
+    function validDateString(value) {
+      return value is string
+        && value.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function validTimeString(value) {
+      return value is string
+        && value.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    // Users: unverified self-create is limited to the registration profile schema.
+    function validNewUser(data) {
+      return data.keys().hasAll(['name', 'email', 'phone', 'role', 'createdAt', 'status'])
+        && data.keys().hasOnly(['name', 'email', 'phone', 'role', 'createdAt', 'status'])
+        && nonEmptyString(data.name, 200)
+        && data.email is string
+        && data.email == request.auth.token.email
+        && data.email.size() > 3
+        && data.email.size() <= 254
+        && data.email.matches('^[^@]+@[^@]+[.][^@]+$')
+        && data.phone is string
+        && data.phone.matches('^[+]91[6-9][0-9]{9}$')
+        && data.role in ['customer', 'owner']
+        && data.createdAt is timestamp
+        && data.status == 'active';
+    }
+
+    function validUserUpdate(data) {
+      return (!('name' in data) || nonEmptyString(data.name, 200))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 20))
+        && (!('photoURL' in data) || data.photoURL == null || stringUpTo(data.photoURL, 500))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     match /users/{userId} {
-      allow create: if signedIn() && request.auth.uid == userId
-        && request.resource.data.role in ['customer', 'owner'];
-      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
-      allow update: if signedIn() && request.auth.uid == userId
+      // Deliberately does not require email_verified: registration writes the profile first.
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && validNewUser(request.resource.data);
+
+      allow read: if isVerified() && (isAdmin() || request.auth.uid == userId);
+
+      allow update: if isVerified()
+        && request.auth.uid == userId
         && request.resource.data.role == resource.data.role
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','phone','photoURL','updatedAt']);
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['name', 'phone', 'photoURL', 'updatedAt'])
+        && validUserUpdate(request.resource.data);
+
       allow delete: if isAdmin();
+    }
+
+    // Garages.
+    function validGarageContent(data) {
+      return data.keys().hasAll([
+          'name', 'address', 'description', 'phone', 'services', 'vehicleTypes',
+          'startingPrice', 'latitude', 'longitude', 'openingTime', 'closingTime',
+          'slotDurationMins', 'workingDays', 'paymentPreference', 'ownerId',
+          'status', 'rejectionReason', 'updatedAt'
+        ])
+        && nonEmptyString(data.name, 200)
+        && nonEmptyString(data.address, 500)
+        && stringUpTo(data.description, 5000)
+        && stringUpTo(data.phone, 50)
+        && data.services is list
+        && data.services.size() > 0
+        && data.services.size() <= 50
+        && data.vehicleTypes is list
+        && data.vehicleTypes.size() > 0
+        && data.vehicleTypes.size() <= 2
+        && data.vehicleTypes.hasOnly(['car', 'bike'])
+        && (data.startingPrice == null
+          || (data.startingPrice is number && data.startingPrice >= 0))
+        && ((data.latitude == null && data.longitude == null)
+          || (data.latitude is number
+            && data.latitude >= -90
+            && data.latitude <= 90
+            && data.longitude is number
+            && data.longitude >= -180
+            && data.longitude <= 180))
+        && validTimeString(data.openingTime)
+        && validTimeString(data.closingTime)
+        && data.openingTime < data.closingTime
+        && data.slotDurationMins is int
+        && data.slotDurationMins >= 15
+        && data.slotDurationMins <= 240
+        && data.workingDays is list
+        && data.workingDays.size() > 0
+        && data.workingDays.size() <= 7
+        && data.workingDays.hasOnly(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])
+        && data.paymentPreference in ['pay_at_garage', 'owner_decides']
+        && nonEmptyString(data.ownerId, 128)
+        && data.status in ['pending', 'active', 'rejected']
+        && data.rejectionReason is string
+        && data.rejectionReason.size() <= 500
+        && data.updatedAt is timestamp
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('resubmittedAt' in data) || data.resubmittedAt is timestamp)
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && (!('reviewedBy' in data) || data.reviewedBy is string);
     }
 
     match /garages/{garageId} {
-      allow read: if signedIn() && (resource.data.status == 'active'
-        || resource.data.ownerId == request.auth.uid || isAdmin());
-      allow create: if isOwner() && request.resource.data.ownerId == request.auth.uid
-        && request.resource.data.status == 'pending';
-      allow update: if isAdmin() || (isOwner()
-        && resource.data.ownerId == request.auth.uid
-        && request.resource.data.ownerId == resource.data.ownerId
-        && ((request.resource.data.status == resource.data.status && resource.data.status == 'pending')
-          || (resource.data.status == 'rejected' && request.resource.data.status == 'pending')));
+      allow read: if isVerified() && (
+        resource.data.status == 'active'
+        || isAdmin()
+        || resource.data.ownerId == request.auth.uid
+      );
+
+      allow create: if isVerified()
+        && isOwner()
+        && request.resource.data.keys().hasAll([
+          'name', 'address', 'description', 'phone', 'services', 'vehicleTypes',
+          'startingPrice', 'latitude', 'longitude', 'openingTime', 'closingTime',
+          'slotDurationMins', 'workingDays', 'paymentPreference', 'ownerId',
+          'status', 'rejectionReason', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'name', 'address', 'description', 'phone', 'services', 'vehicleTypes',
+          'startingPrice', 'latitude', 'longitude', 'openingTime', 'closingTime',
+          'slotDurationMins', 'workingDays', 'paymentPreference', 'ownerId',
+          'status', 'rejectionReason', 'createdAt', 'updatedAt'
+        ])
+        && validGarageContent(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.rejectionReason == ''
+        && request.resource.data.createdAt is timestamp;
+
+      allow update: if isVerified() && (
+        (isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'rejectionReason', 'reviewedAt', 'reviewedBy'])
+          && request.resource.data.status in ['active', 'rejected']
+          && request.resource.data.rejectionReason is string
+          && request.resource.data.rejectionReason.size() <= 500
+          && (request.resource.data.status == 'rejected'
+            ? request.resource.data.rejectionReason.trim().size() > 0
+            : request.resource.data.rejectionReason == '')
+          && request.resource.data.reviewedAt is timestamp
+          && request.resource.data.reviewedBy == request.auth.uid)
+        || (isOwner()
+          && resource.data.ownerId == request.auth.uid
+          && resource.data.status in ['pending', 'rejected']
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.status == 'pending'
+          && request.resource.data.rejectionReason == ''
+          && request.resource.data.keys().hasAll([
+            'name', 'address', 'description', 'phone', 'services', 'vehicleTypes',
+            'startingPrice', 'latitude', 'longitude', 'openingTime', 'closingTime',
+            'slotDurationMins', 'workingDays', 'paymentPreference', 'ownerId',
+            'status', 'rejectionReason', 'updatedAt', 'resubmittedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'name', 'address', 'description', 'phone', 'services', 'vehicleTypes',
+            'startingPrice', 'latitude', 'longitude', 'openingTime', 'closingTime',
+            'slotDurationMins', 'workingDays', 'paymentPreference', 'ownerId',
+            'status', 'rejectionReason', 'createdAt', 'updatedAt',
+            'resubmittedAt', 'reviewedAt', 'reviewedBy'
+          ])
+          && validGarageContent(request.resource.data)
+          && request.resource.data.resubmittedAt is timestamp
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'address', 'description', 'phone', 'services', 'vehicleTypes',
+            'startingPrice', 'latitude', 'longitude', 'openingTime', 'closingTime',
+            'slotDurationMins', 'workingDays', 'paymentPreference', 'status',
+            'rejectionReason', 'updatedAt', 'resubmittedAt'
+          ]))
+      );
+
       allow delete: if isAdmin();
+    }
+
+    // Bookings.
+    function validBookingBase(data) {
+      return nonEmptyString(data.customerId, 128)
+        && data.customerId == request.auth.uid
+        && data.customerEmail is string
+        && data.customerEmail == request.auth.token.email
+        && nonEmptyString(data.customerName, 200)
+        && nonEmptyString(data.garageId, 128)
+        && nonEmptyString(data.garageName, 200)
+        && stringUpTo(data.garageAddress, 500)
+        && nonEmptyString(data.ownerId, 128)
+        && data.vehicleType in ['car', 'bike']
+        && stringUpTo(data.vehicleNumber, 50)
+        && nonEmptyString(data.service, 200)
+        && validDateString(data.bookingDate)
+        && nonEmptyString(data.bookingTime, 100)
+        && data.bookingMode in ['slot', 'preferred']
+        && stringUpTo(data.customerNote, 2000)
+        && data.status == 'pending'
+        && data.paymentMethod in ['pay_at_garage', 'owner_decides']
+        && data.paymentStatus == 'unpaid'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validBookingGarage(garageId, ownerId, garageName, garageAddress, paymentMethod) {
+      let garage = get(/databases/$(database)/documents/garages/$(garageId));
+      let owner = get(/databases/$(database)/documents/users/$(ownerId));
+      let storedAddress = garage != null ? garage.data.get('address', '') : '';
+      let storedPreference = garage != null
+        ? garage.data.get('paymentPreference', 'pay_at_garage')
+        : 'pay_at_garage';
+      return garage != null
+        && garage.data.status == 'active'
+        && garage.data.ownerId == ownerId
+        && owner != null
+        && owner.data.role == 'owner'
+        && garageName == garage.data.name
+        && garageAddress == (storedAddress == null ? '' : storedAddress)
+        && paymentMethod == ((storedPreference == null || storedPreference == '')
+          ? 'pay_at_garage'
+          : storedPreference);
+    }
+
+    function customerProfileValid(uid) {
+      let user = get(/databases/$(database)/documents/users/$(uid));
+      return user != null && user.data.role in ['customer', 'owner'];
+    }
+
+    function slotLockMatchesAfter(bookingId, slotId, garageId, bookingDate, bookingTime) {
+      let slot = getAfter(/databases/$(database)/documents/bookingSlots/$(slotId));
+      return slot != null
+        && slot.data.bookingId == bookingId
+        && slot.data.garageId == garageId
+        && slot.data.bookingDate == bookingDate
+        && slot.data.bookingTime == bookingTime;
+    }
+
+    function validBookingCreate(data, bookingId) {
+      return data.keys().hasAll([
+          'customerId', 'customerEmail', 'customerName', 'garageId', 'garageName',
+          'garageAddress', 'ownerId', 'vehicleType', 'vehicleNumber', 'service',
+          'bookingDate', 'bookingTime', 'bookingMode', 'customerNote', 'status',
+          'paymentMethod', 'paymentStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'customerId', 'customerEmail', 'customerName', 'garageId', 'garageName',
+          'garageAddress', 'ownerId', 'vehicleType', 'vehicleNumber', 'service',
+          'bookingDate', 'bookingTime', 'bookingMode', 'customerNote', 'status',
+          'paymentMethod', 'paymentStatus', 'createdAt', 'updatedAt', 'slotId'
+        ])
+        && validBookingBase(data)
+        && (data.bookingMode == 'slot'
+          ? (data.keys().hasAll(['slotId'])
+            && data.slotId is string
+            && data.slotId == data.garageId + '_' + data.bookingDate + '_'
+              + data.bookingTime.replace('[^A-Za-z0-9]', '')
+            && slotLockMatchesAfter(
+              bookingId,
+              data.slotId,
+              data.garageId,
+              data.bookingDate,
+              data.bookingTime
+            ))
+          : !('slotId' in data));
+    }
+
+    function validStatusTransition(fromStatus, toStatus) {
+      return (fromStatus == 'pending' && toStatus in ['accepted', 'rejected'])
+        || (fromStatus == 'accepted' && toStatus in ['in_progress', 'cancelled'])
+        || (fromStatus == 'in_progress' && toStatus == 'completed');
+    }
+
+    function validBookingUpdate() {
+      let slotId = resource.data.get('slotId', null);
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'updatedAt'])
+        && request.resource.data.updatedAt is timestamp
+        && validStatusTransition(resource.data.status, request.resource.data.status)
+        && (request.resource.data.status in ['rejected', 'cancelled']
+          ? (slotId == null
+            || (slotId is string
+              && !existsAfter(/databases/$(database)/documents/bookingSlots/$(slotId))))
+          : true);
     }
 
     match /bookings/{bookingId} {
-      allow create: if signedIn()
-        && request.resource.data.customerId == request.auth.uid
-        && request.resource.data.status == 'pending'
-        && activeGarage(request.resource.data.garageId)
-        && get(/databases/$(database)/documents/garages/$(request.resource.data.garageId)).data.ownerId == request.resource.data.ownerId
-        && exists(/databases/$(database)/documents/users/$(request.resource.data.ownerId))
-        && get(/databases/$(database)/documents/users/$(request.resource.data.ownerId)).data.role == 'owner'
-        && (request.resource.data.bookingMode != 'slot'
-          || (request.resource.data.slotId is string
-            && getAfter(/databases/$(database)/documents/bookingSlots/$(request.resource.data.slotId)).data.bookingId == bookingId));
-      allow read: if signedIn() && (resource.data.customerId == request.auth.uid
-        || ownsGarage(resource.data.garageId) || isAdmin());
-      allow update: if isAdmin() || (signedIn() && ownsGarage(resource.data.garageId)
-        && request.resource.data.customerId == resource.data.customerId
-        && request.resource.data.garageId == resource.data.garageId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
-        && ((resource.data.status == 'pending' && request.resource.data.status in ['accepted','rejected'])
-          || (resource.data.status == 'accepted' && request.resource.data.status in ['in_progress','cancelled'])
-          || (resource.data.status == 'in_progress' && request.resource.data.status == 'completed')));
+      allow create: if isVerified()
+        && validBookingCreate(request.resource.data, bookingId)
+        && validBookingGarage(
+          request.resource.data.garageId,
+          request.resource.data.ownerId,
+          request.resource.data.garageName,
+          request.resource.data.garageAddress,
+          request.resource.data.paymentMethod
+        )
+        && customerProfileValid(request.auth.uid);
+
+      allow read: if isVerified() && (
+        isAdmin()
+        || resource.data.customerId == request.auth.uid
+        || (isOwner() && ownsGarage(resource.data.garageId))
+      );
+
+      allow update: if isVerified()
+        && (isAdmin() || (isOwner() && ownsGarage(resource.data.garageId)))
+        && validBookingUpdate();
+
       allow delete: if isAdmin();
     }
 
+    // Booking slots.
+    function validNewSlot(data, slotId) {
+      return data.keys().hasAll(['garageId', 'bookingId', 'bookingDate', 'bookingTime', 'createdAt'])
+        && data.keys().hasOnly(['garageId', 'bookingId', 'bookingDate', 'bookingTime', 'createdAt'])
+        && nonEmptyString(data.garageId, 128)
+        && nonEmptyString(data.bookingId, 128)
+        && validDateString(data.bookingDate)
+        && nonEmptyString(data.bookingTime, 100)
+        && data.createdAt is timestamp
+        && slotId == data.garageId + '_' + data.bookingDate + '_'
+          + data.bookingTime.replace('[^A-Za-z0-9]', '');
+    }
+
+    function validSlotBookingAfter(data, slotId) {
+      let booking = getAfter(/databases/$(database)/documents/bookings/$(data.bookingId));
+      return booking != null
+        && booking.data.status == 'pending'
+        && booking.data.customerId == request.auth.uid
+        && booking.data.garageId == data.garageId
+        && booking.data.bookingMode == 'slot'
+        && booking.data.slotId == slotId
+        && booking.data.bookingDate == data.bookingDate
+        && booking.data.bookingTime == data.bookingTime;
+    }
+
+    function validSlotRelease(data, slotId) {
+      let booking = getAfter(/databases/$(database)/documents/bookings/$(data.bookingId));
+      return booking != null
+        && booking.data.status in ['rejected', 'cancelled']
+        && booking.data.garageId == data.garageId
+        && booking.data.slotId == slotId;
+    }
+
     match /bookingSlots/{slotId} {
-      allow read: if signedIn();
-      allow create: if signedIn() && request.resource.data.customerId == request.auth.uid
+      // Availability queries need all slot docs. New slot docs omit customerId;
+      // legacy slots retaining customerId remain readable for compatibility.
+      allow read: if isVerified();
+
+      allow create: if isVerified()
+        && validNewSlot(request.resource.data, slotId)
         && activeGarage(request.resource.data.garageId)
-        && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.customerId == request.auth.uid
-        && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.garageId == request.resource.data.garageId;
-      allow delete: if isAdmin() || (signedIn() && ownsGarage(resource.data.garageId));
+        && validSlotBookingAfter(request.resource.data, slotId);
+
       allow update: if false;
+
+      allow delete: if isVerified()
+        && (isAdmin() || (isOwner() && ownsGarage(resource.data.garageId)))
+        && validSlotRelease(resource.data, slotId);
     }
   }
 }

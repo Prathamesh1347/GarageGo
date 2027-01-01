@@ -28,7 +28,7 @@ export async function createBooking(garage, details) {
       const existing = await tx.get(slotRef);
       if (existing.exists()) throw new Error("That appointment time was just booked. Please choose another slot.");
       tx.set(bookingRef, { ...payload, slotId });
-      tx.set(slotRef, { garageId: garage.id, bookingId: bookingRef.id, customerId: user.uid, bookingDate: details.date, bookingTime: details.time, createdAt: serverTimestamp() });
+      tx.set(slotRef, { garageId: garage.id, bookingId: bookingRef.id, bookingDate: details.date, bookingTime: details.time, createdAt: serverTimestamp() });
     });
     return bookingRef;
   }
